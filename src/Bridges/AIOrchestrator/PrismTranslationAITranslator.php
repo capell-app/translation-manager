@@ -8,19 +8,23 @@ use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\TranslationManager\Contracts\TranslationAITranslator;
 use Capell\TranslationManager\Data\AITranslationSuggestionData;
 use Capell\TranslationManager\Data\TranslationEntryData;
+use Illuminate\Support\Facades\Auth;
 use JsonException;
+use Override;
 use UnexpectedValueException;
 
 final readonly class PrismTranslationAITranslator implements TranslationAITranslator
 {
     public function __construct(private PrismProvider $provider) {}
 
+    #[Override]
     public function available(): bool
     {
         return $this->provider->isAvailable() && $this->provider->canCallInThisContext()
             && $this->provider->hasCredentials();
     }
 
+    #[Override]
     public function translateSelected(string $sourceLocale, string $targetLocale, array $entries): array
     {
         if ($entries === []) {
@@ -33,6 +37,7 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
         $encodedMessages = json_encode($messages, JSON_THROW_ON_ERROR);
 
         $response = $this->provider->chat([
+            'user_id' => Auth::id(),
             'model' => $model,
             'messages' => $messages,
             'max_tokens' => $maxTokens,
