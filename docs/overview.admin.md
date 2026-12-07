@@ -20,7 +20,7 @@ Translation Manager keeps the application's and installed packages' file-based t
 
 ## Where to find it
 
-Go to **System > Translation Manager** in the admin. Access requires the same `Manage:ExtensionsPage` permission used to manage extensions.
+Go to **Developer > Translation Manager** in the admin. Access requires the same `Manage:ExtensionsPage` permission used to manage extensions.
 
 ## Before you make changes
 

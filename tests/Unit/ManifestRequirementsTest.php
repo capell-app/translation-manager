@@ -42,6 +42,7 @@ it('declares translation workflow capabilities actions and admin page contributi
         ->and(data_get($manifest, 'providers.admin'))->toContain(AdminServiceProvider::class)
         ->and(data_get($manifest, 'contributes'))->toContain([
             'type' => 'admin-page',
+            'label' => 'Translations',
             'class' => TranslationManagerPageContribution::class,
             'pageClass' => TranslationManagerPage::class,
             'labelKey' => 'capell-translation-manager::package.navigation_label',

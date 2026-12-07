@@ -36,11 +36,15 @@
     "contributes": [
         {
             "type": "admin-page",
+            "label": "Translations",
             "class": "Capell\\TranslationManager\\Manifest\\TranslationManagerPageContribution",
             "pageClass": "Capell\\TranslationManager\\Filament\\Pages\\TranslationManagerPage",
             "labelKey": "capell-translation-manager::package.navigation_label"
         }
     ],
+    "uninstall": {
+        "dataBehaviour": "keeps"
+    },
     "database": {
         "migrations": true,
         "settings": false,
