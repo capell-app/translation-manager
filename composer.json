@@ -2,7 +2,7 @@
     "name": "capell-app/translation-manager",
     "description": "Edit and compare Laravel language files from the Capell admin, with readiness checks and CSV, PO and XLIFF import and export.",
     "type": "library",
-    "license": "proprietary",
+    "license": "MIT",
     "autoload": {
         "psr-4": {
             "Capell\\TranslationManager\\": "src"

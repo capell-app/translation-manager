@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Capell\TranslationManager\Bridges\AIOrchestrator;
 
+use Capell\AIOrchestrator\Actions\Ai\RecordAiGenerationAction;
+use Capell\AIOrchestrator\Support\Ai\AiResponse;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
+use Capell\Core\Facades\CapellCore;
 use Capell\TranslationManager\Contracts\TranslationAITranslator;
 use Capell\TranslationManager\Data\AITranslationSuggestionData;
 use Capell\TranslationManager\Data\TranslationEntryData;
@@ -49,6 +52,7 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
                 $encodedMessages,
             ])),
         ]);
+        $this->recordUsage($response);
         $translations = $this->translationsFromResponse($response->content);
 
         return array_values(array_filter(array_map(
@@ -69,6 +73,30 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
             },
             $entries,
         )));
+    }
+
+    /**
+     * Adds the tokens to the AI generation history, which AI Spend Caps totals up. A cached
+     * reply used none. No source or translated text is stored.
+     */
+    private function recordUsage(AiResponse $response): void
+    {
+        if (($response->metadata['cache_hit'] ?? false) === true) {
+            return;
+        }
+
+        // AI Orchestrator is optional to this package, though always present when this class is bound.
+        if (CapellCore::isPackageAvailable('capell-app/ai-orchestrator')) {
+            // The provider has already answered, so a failed write is reported rather than thrown.
+            rescue(fn () => RecordAiGenerationAction::run([
+                'action' => 'translation_manager_translation',
+                'model' => $response->model,
+                'prompt_tokens' => $response->metadata['prompt_tokens'] ?? 0,
+                'completion_tokens' => $response->metadata['completion_tokens'] ?? 0,
+                'total_tokens' => $response->tokensUsed,
+                'duration' => $response->duration,
+            ]));
+        }
     }
 
     private function preservesStructure(string $source, string $translation): bool
@@ -154,8 +182,8 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
 
         try {
             $decoded = json_decode($content, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException $exception) {
-            throw new UnexpectedValueException('AI translation response must be valid JSON.', previous: $exception);
+        } catch (JsonException $jsonException) {
+            throw new UnexpectedValueException('AI translation response must be valid JSON.', $jsonException->getCode(), previous: $jsonException);
         }
 
         $translations = is_array($decoded) ? ($decoded['translations'] ?? null) : null;
