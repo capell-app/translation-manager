@@ -76,7 +76,7 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
     }
 
     /**
-     * Adds the tokens to the AI generation history, which AI Spend Caps totals up. A cached
+     * Adds the tokens to the AI generation history, which the AI spend limits total up. A cached
      * reply used none. No source or translated text is stored.
      */
     private function recordUsage(AiResponse $response): void
