@@ -486,20 +486,11 @@ final class TranslationManagerPage extends Page
                     ));
                 }),
             Action::make('translateSelected')
-                ->visible(fn (): bool => TranslationManagerAuthorization::canManage())
+                // AI stays out of sight until a provider key is connected: no disabled button, no explanation.
+                ->visible(fn (): bool => TranslationManagerAuthorization::canManage() && $this->aiAvailable())
                 ->label(__('capell-translation-manager::package.translate_selected'))
                 ->icon(Heroicon::OutlinedSparkles)
                 ->extraAttributes(['class' => 'hidden'])
-                ->disabled(fn (): bool => ! $this->aiAvailable())
-                ->tooltip(function (): ?string {
-                    if ($this->aiAvailable()) {
-                        return null;
-                    }
-
-                    $tooltip = __('capell-translation-manager::package.ai_unavailable');
-
-                    return is_string($tooltip) ? $tooltip : null;
-                })
                 ->action(function (): void {
                     $this->translateSelectedEntries();
                 }),
@@ -541,8 +532,8 @@ final class TranslationManagerPage extends Page
                         ->required(),
                     FileUpload::make('file')
                         ->label(__('capell-translation-manager::package.import_file'))
-                        ->helperText(__('capell-translation-manager::package.import_file_help', ['size' => (int) ceil(self::importMaxBytes() / 1024)]))
-                        ->maxSize((int) ceil(self::importMaxBytes() / 1024))
+                        ->helperText(__('capell-translation-manager::package.import_file_help', ['size' => (int) ceil($this->importMaxBytes() / 1024)]))
+                        ->maxSize((int) ceil($this->importMaxBytes() / 1024))
                         ->acceptedFileTypes(['text/csv', 'text/plain', 'application/xml', 'text/xml', 'application/x-xliff+xml', 'text/x-gettext-translation', 'application/octet-stream'])
                         ->storeFiles(false)
                         ->columnSpanFull(),
@@ -597,7 +588,7 @@ final class TranslationManagerPage extends Page
         ];
     }
 
-    private static function importMaxBytes(): int
+    private function importMaxBytes(): int
     {
         $max = config('capell-translation-manager.import.max_bytes', 2 * 1024 * 1024);
 
@@ -811,13 +802,14 @@ final class TranslationManagerPage extends Page
     {
         $file = $data['file'] ?? null;
         $file = is_array($file) ? (reset($file) ?: null) : $file;
+
         $contents = $file instanceof TemporaryUploadedFile ? (string) file_get_contents($file->getRealPath()) : (is_string($data['contents'] ?? null) ? $data['contents'] : '');
         $format = is_string($data['format'] ?? null) ? $data['format'] : 'csv';
 
-        if (strlen($contents) > self::importMaxBytes()) {
+        if (strlen($contents) > $this->importMaxBytes()) {
             Notification::make()
                 ->title(__('capell-translation-manager::package.import_failed'))
-                ->body(__('capell-translation-manager::package.import_too_large', ['size' => (int) ceil(self::importMaxBytes() / 1024)]))
+                ->body(__('capell-translation-manager::package.import_too_large', ['size' => (int) ceil($this->importMaxBytes() / 1024)]))
                 ->danger()
                 ->send();
 
@@ -869,6 +861,7 @@ final class TranslationManagerPage extends Page
             if (! is_int($diagnostic['position']) || $diagnostic['position'] < 1) {
                 continue;
             }
+
             $reason = match ($diagnostic['reason']) {
                 'missing_key' => __('capell-translation-manager::package.import_missing_key'),
                 'missing_context' => __('capell-translation-manager::package.import_missing_context'),
@@ -882,6 +875,7 @@ final class TranslationManagerPage extends Page
                 'position' => $diagnostic['position'], 'reason' => $reason,
             ]);
         }
+
         if ($result->skippedCount > 0) {
             $details[] = __('capell-translation-manager::package.import_correct_and_retry');
         }

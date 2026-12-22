@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 return [
-    'ai_unavailable' => 'Install and enable AI Orchestrator, add an API key for the AI provider and allow AI provider calls from the admin to translate selected entries.',
     'accept_suggestion' => 'Accept',
     'ai_suggestion' => 'AI suggestion',
     'application_source' => 'Application',

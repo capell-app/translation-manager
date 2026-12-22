@@ -423,29 +423,24 @@
                             </button>
                         </div>
                     </div>
-                    <div>
-                        <h3
-                            class="text-sm font-medium text-gray-950 dark:text-white"
-                        >
-                            {{ __('capell-translation-manager::package.ai_tools') }}
-                        </h3>
-                        <div class="mt-2 flex flex-col items-start gap-2">
-                            <button
-                                type="button"
-                                wire:click="mountAction('translateSelected')"
-                                @disabled(! $this->aiAvailable())
-                                class="text-sm font-medium text-primary-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-primary-400"
+                    @if ($this->aiAvailable())
+                        <div>
+                            <h3
+                                class="text-sm font-medium text-gray-950 dark:text-white"
                             >
-                                {{ __('capell-translation-manager::package.translate_selected') }}
-                            </button>
-                            @if (! $this->aiAvailable())
-                                <span
-                                    class="text-xs text-gray-500 dark:text-gray-400"
-                                    >{{ __('capell-translation-manager::package.ai_unavailable') }}</span
+                                {{ __('capell-translation-manager::package.ai_tools') }}
+                            </h3>
+                            <div class="mt-2 flex flex-col items-start gap-2">
+                                <button
+                                    type="button"
+                                    wire:click="mountAction('translateSelected')"
+                                    class="text-sm font-medium text-primary-600 hover:underline dark:text-primary-400"
                                 >
-                            @endif
+                                    {{ __('capell-translation-manager::package.translate_selected') }}
+                                </button>
+                            </div>
                         </div>
-                    </div>
+                    @endif
                     <div>
                         <h3
                             class="text-sm font-medium text-gray-950 dark:text-white"

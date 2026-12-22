@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 return [
-    'ai_unavailable' => 'Installieren und aktivieren Sie AI Orchestrator, hinterlegen Sie einen API-Schlüssel für den KI-Anbieter und erlauben Sie KI-Anbieteraufrufe aus dem Admin-Bereich, um ausgewählte Einträge zu übersetzen.',
     'accept_suggestion' => 'Übernehmen',
     'ai_suggestion' => 'KI-Vorschlag',
     'application_source' => 'Anwendung',

@@ -51,6 +51,7 @@ function translationManagerLastNotice(): array
     $component = new Notifications;
     $component->mount();
     $component->pullNotificationsFromSession();
+
     $notice = $component->notifications->last();
 
     return $notice instanceof Notification ? $notice->toArray() : [];
@@ -100,17 +101,6 @@ it('registers the translation manager as an extension page', function (): void {
         ->pluck('page');
 
     expect($extensionPages)->toContain(TranslationManagerPage::class);
-});
-
-it('keeps AI translation visible but disabled with an installation explanation when unavailable', function (): void {
-    $page = resolve(TranslationManagerPage::class);
-    $translateAction = translationManagerHeaderAction($page, 'translateSelected');
-
-    expect($translateAction->isVisible())->toBeTrue()
-        ->and($translateAction->isDisabled())->toBeTrue()
-        ->and($translateAction->getTooltip())->toBe(
-            __('capell-translation-manager::package.ai_unavailable'),
-        );
 });
 
 it('renders translation entries for admins who can manage extensions', function (): void {
@@ -661,12 +651,57 @@ describe('Livewire translation journey', function (): void {
         }
     })->with(['fr', 'de']);
 
+    it('shows no AI translation button, section or notice until a provider key is connected', function (): void {
+        $page = resolve(TranslationManagerPage::class);
+
+        expect(resolve(TranslationAITranslator::class)->available())->toBeFalse()
+            ->and(translationManagerHeaderAction($page, 'translateSelected')->isVisible())->toBeFalse();
+
+        $component = Livewire::test(TranslationManagerPage::class)->set('sourceKey', 'app');
+
+        foreach (['ai_tools', 'translate_selected'] as $label) {
+            $component->assertDontSee(__('capell-translation-manager::package.' . $label));
+        }
+
+        $component->assertDontSee('API key for the AI provider');
+    });
+
+    it('shows the AI translation button and section once a provider key is connected', function (): void {
+        app()->instance(TranslationAITranslator::class, new class implements TranslationAITranslator
+        {
+            #[Override]
+            public function available(): bool
+            {
+                return true;
+            }
+
+            /**
+             * @param  array<int, TranslationEntryData>  $entries
+             * @return array<int, AITranslationSuggestionData>
+             */
+            #[Override]
+            public function translateSelected(string $sourceLocale, string $targetLocale, array $entries): array
+            {
+                return [];
+            }
+        });
+
+        $page = resolve(TranslationManagerPage::class);
+        $component = Livewire::test(TranslationManagerPage::class)->set('sourceKey', 'app');
+
+        expect(translationManagerHeaderAction($page, 'translateSelected')->isVisible())->toBeTrue();
+
+        foreach (['ai_tools', 'translate_selected'] as $label) {
+            $component->assertSee(__('capell-translation-manager::package.' . $label));
+        }
+    });
+
     it('renders a target-locale queue with one primary continuation action and labelled secondary disclosure', function (): void {
         $component = Livewire::test(TranslationManagerPage::class)->set('sourceKey', 'app');
         $html = new RenderedHtml($component->html());
         TranslationNavigationAssertions::assertGuards($component->html());
 
-        foreach (['translation_work_queue', 'translate_into', 'continue_translating', 'advanced_filters_and_tools', 'locale_tools', 'file_tools', 'ai_tools'] as $label) {
+        foreach (['translation_work_queue', 'translate_into', 'continue_translating', 'advanced_filters_and_tools', 'locale_tools', 'file_tools'] as $label) {
             $component->assertSee(__('capell-translation-manager::package.' . $label));
         }
 
@@ -1042,7 +1077,7 @@ it('does not offer AI translation in a web request that must queue provider call
 
     try {
         expect($provider->canCallInThisContext())->toBeFalse()
-            ->and((new PrismTranslationAITranslator($provider))->available())->toBeFalse();
+            ->and(new PrismTranslationAITranslator($provider)->available())->toBeFalse();
     } finally {
         $property->setValue($application, $original);
     }
@@ -1055,7 +1090,7 @@ it('does not offer AI translation while the provider has no API key', function (
     $provider = new PrismProvider(['provider' => 'openai']);
 
     expect($provider->hasCredentials())->toBeFalse()
-        ->and((new PrismTranslationAITranslator($provider))->available())->toBeFalse();
+        ->and(new PrismTranslationAITranslator($provider)->available())->toBeFalse();
 
     config()->set('prism.providers.openai.api_key', 'sk-test');
 
