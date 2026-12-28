@@ -7,6 +7,7 @@ namespace Capell\TranslationManager\Bridges\AIOrchestrator;
 use Capell\AIOrchestrator\Contracts\AIOrchestratorModule;
 use Capell\AIOrchestrator\Data\AIOrchestratorCapabilityData;
 use Capell\AIOrchestrator\Enums\AIOrchestratorApprovalLevel;
+use Capell\TranslationManager\Enums\TranslationManagerPermission;
 
 final class TranslationManagerAIOrchestratorModule implements AIOrchestratorModule
 {
@@ -29,6 +30,7 @@ final class TranslationManagerAIOrchestratorModule implements AIOrchestratorModu
                 description: (string) __('capell-translation-manager::package.translate_selected_keys_description'),
                 actionClass: DraftSelectedTranslationsAction::class,
                 approvalLevel: AIOrchestratorApprovalLevel::Draft,
+                requiredAbility: TranslationManagerPermission::Manage->value,
             ),
         ];
     }

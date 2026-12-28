@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\TranslationManager\Support;
 
+use Capell\Admin\Support\Permissions\CapellAbility;
 use Capell\TranslationManager\Enums\TranslationManagerPermission;
 use Illuminate\Auth\Access\AuthorizationException;
 
@@ -32,6 +33,6 @@ final class TranslationManagerAuthorization
 
     private static function has(TranslationManagerPermission $permission): bool
     {
-        return auth()->user()?->can($permission->value) === true;
+        return CapellAbility::allows($permission->value);
     }
 }

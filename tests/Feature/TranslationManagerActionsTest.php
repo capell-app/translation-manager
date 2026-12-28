@@ -852,6 +852,13 @@ PO);
         ->and($values['nested']['body'])->toBe('Bienvenue');
 });
 
+it('imports every letter of a po file whole', function (string $words): void {
+    $result = ImportTranslationEntriesFromPoAction::run('app', 'php:messages', 'fr', "msgctxt \"title\"\r\nmsgid \"Hello\"\r\nmsgstr \"{$words}\"\r\n");
+
+    expect($result->importedCount)->toBe(1)
+        ->and((require $this->appLanguagePath . '/fr/messages.php')['title'])->toBe($words);
+})->with(['Åsa Öberg', 'Привет, хорошо', '🎉']);
+
 it('builds locale publish readiness from missing and stale entries', function (): void {
     $sourcePath = $this->appLanguagePath . '/en/messages.php';
     $targetPath = $this->appLanguagePath . '/fr/messages.php';

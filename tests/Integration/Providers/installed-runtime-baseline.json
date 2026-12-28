@@ -5,7 +5,7 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "3c096a9940bb7f6d79d427014b15d6d3c7b7fcd2",
+                "commit": "c7152ac117e18140965a9896dcdfb5d1ff923b64",
                 "providers": {
                     "Providers/AdminServiceProvider.php": "de83168ce44c1c5739cfe4d2defcd481a314617c24969fc67ba77cc2b3de872c",
                     "Providers/MigrationMetadataServiceProvider.php": "e4aa6cb0f463251039e2bab62975e01ee158e85524abe2f25631fde8653e0235",
@@ -167,11 +167,6 @@
                                     }
                                 ]
                             }
-                        }
-                    },
-                    "Capell\\Admin\\Support\\CapellAdminManager": {
-                        "suppressedExtensionPageNavigation": {
-                            "Capell\\TranslationManager\\Filament\\Pages\\TranslationManagerPage": true
                         }
                     },
                     "Capell\\Admin\\Support\\Extensions\\ExtensionPageRegistry": {

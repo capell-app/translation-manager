@@ -79,7 +79,7 @@ final class ImportTranslationEntriesFromPoAction
         $current = [];
         $currentField = null;
 
-        foreach (preg_split('/\R/', $contents) ?: [] as $line) {
+        foreach (preg_split('/\r\n|\n|\r/', $contents) ?: [] as $line) {
             $line = trim($line);
 
             if ($line === '') {

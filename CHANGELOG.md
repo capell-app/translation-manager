@@ -4,6 +4,8 @@ All notable changes to `capell-app/translation-manager` will be documented in th
 
 ## Unreleased
 
+- A line that ends in a letter such as "х" or "à" keeps that letter when a PO file is imported.
+- The AI command that translates selected keys needs the Translation Manager permission.
 - AI translations now add their tokens to the AI generation history, so the AI spending limits count them towards the monthly budget and daily limit.
 - Removed the AI Orchestrator producer-owned request-budget dependency; translation generation retains token limits and review workflow controls.
 

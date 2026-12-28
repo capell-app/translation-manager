@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\TranslationManager\Actions;
 
+use Capell\Core\Enums\Install\InstallMode;
 use Capell\TranslationManager\Enums\TranslationManagerPermission;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -17,6 +18,11 @@ final class EnsureTranslationManagerPermissionsAction
 
     public function handle(?string $guardName = null): void
     {
+        // Inside an application's own panel the role tables are the application's, and Capell never writes to them.
+        if (InstallMode::isEmbedded()) {
+            return;
+        }
+
         $guard = $guardName ?? config('auth.defaults.guard', 'web');
 
         foreach (TranslationManagerPermission::cases() as $permission) {

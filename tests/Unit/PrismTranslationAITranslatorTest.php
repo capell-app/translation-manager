@@ -47,3 +47,14 @@ it('returns suggestions when protected translation structure is preserved', func
     expect($suggestions)->toHaveCount(1)
         ->and($suggestions[0]->key)->toBe('message');
 });
+
+it('asks for new suggestions each time somebody presses the button', function (): void {
+    $provider = new TranslationPrismProviderFake('{"translations":{"title":"Bonjour"}}');
+    $translator = new PrismTranslationAITranslator($provider);
+    $entries = [new TranslationEntryData('title', 'Hello', null, 'missing', true)];
+
+    $translator->translateSelected('en', 'fr', $entries);
+    $translator->translateSelected('en', 'fr', $entries);
+
+    expect(array_unique(array_filter(array_column($provider->requests, 'ask_id'), is_string(...))))->toHaveCount(2);
+});

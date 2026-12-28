@@ -12,6 +12,7 @@ use Capell\TranslationManager\Contracts\TranslationAITranslator;
 use Capell\TranslationManager\Data\AITranslationSuggestionData;
 use Capell\TranslationManager\Data\TranslationEntryData;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use JsonException;
 use Override;
 use UnexpectedValueException;
@@ -41,6 +42,7 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
 
         $response = $this->provider->chat([
             'user_id' => Auth::id(),
+            'ask_id' => (string) Str::uuid(),
             'model' => $model,
             'messages' => $messages,
             'max_tokens' => $maxTokens,
