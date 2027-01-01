@@ -53,7 +53,7 @@ it('deduplicates queued scans and persists their progress and result', function 
 
     Queue::assertPushed(RunTranslationScanJob::class, 1);
 
-    (new RunTranslationScanJob(translationScanRunId($first)))->handle();
+    new RunTranslationScanJob(translationScanRunId($first))->handle();
 
     $first->refresh();
 
@@ -64,11 +64,39 @@ it('deduplicates queued scans and persists their progress and result', function 
         ->and(data_get($first->result, '0.locale'))->toBe('fr');
 });
 
+it('counts wording that was saved after the worker ran its last scan', function (): void {
+    Queue::fake();
+    $scan = static function (): TranslationScanRun {
+        $run = QueueTranslationScanAction::run(QueueTranslationScanAction::Readiness, 'app', 'en');
+        new RunTranslationScanJob(translationScanRunId($run))->handle();
+
+        return $run->refresh();
+    };
+
+    expect(data_get($scan()->result, '0.ready'))->toBeFalse();
+
+    // Saved by a web request, which is another process than the worker.
+    File::put($this->appLanguagePath . '/fr/messages.php', "<?php\n\nreturn ['title' => 'Bonjour'];\n");
+
+    expect(data_get($scan()->result, '0.ready'))->toBeTrue();
+});
+
+it('starts a new scan when the last one was lost', function (): void {
+    Queue::fake();
+    $lost = QueueTranslationScanAction::run(QueueTranslationScanAction::Readiness, 'app', 'en');
+
+    $this->travel(2)->hours();
+    $next = QueueTranslationScanAction::run(QueueTranslationScanAction::Readiness, 'app', 'en');
+
+    expect($next->is($lost))->toBeFalse();
+    Queue::assertPushed(RunTranslationScanJob::class, static fn (RunTranslationScanJob $job): bool => $job->runId === $next->getKey());
+});
+
 it('persists missing key scan results outside the Livewire request', function (): void {
     Queue::fake();
     $run = QueueTranslationScanAction::run(QueueTranslationScanAction::MissingKeys, 'app', 'en');
 
-    (new RunTranslationScanJob(translationScanRunId($run)))->handle();
+    new RunTranslationScanJob(translationScanRunId($run))->handle();
 
     expect($run->refresh()->status)->toBe('succeeded')
         ->and(data_get($run->result, '0.key'))->toBe('messages.missing');
@@ -111,12 +139,12 @@ it('persists a bounded error when a queued scan exhausts its retries', function 
     $threw = false;
 
     try {
-        (new RunTranslationScanJob(translationScanRunId($run)))->handle();
+        new RunTranslationScanJob(translationScanRunId($run))->handle();
     } catch (Throwable $throwable) {
         $threw = true;
         expect($run->refresh()->status)->toBe('running')
             ->and($run->finished_at)->toBeNull();
-        (new RunTranslationScanJob(translationScanRunId($run)))->failed($throwable);
+        new RunTranslationScanJob(translationScanRunId($run))->failed($throwable);
     }
 
     expect($threw)->toBeTrue()

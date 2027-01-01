@@ -5,7 +5,7 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "c7152ac117e18140965a9896dcdfb5d1ff923b64",
+                "commit": "875a73147e314353a8344a52eab08e029d956678",
                 "providers": {
                     "Providers/AdminServiceProvider.php": "de83168ce44c1c5739cfe4d2defcd481a314617c24969fc67ba77cc2b3de872c",
                     "Providers/MigrationMetadataServiceProvider.php": "e4aa6cb0f463251039e2bab62975e01ee158e85524abe2f25631fde8653e0235",
@@ -67,7 +67,7 @@
                 "config-defaults": {
                     "capell-translation-manager.php": {
                         "ai.max_tokens": "<secret>",
-                        "ai.model": "gpt-4o",
+                        "ai.model": null,
                         "ai.temperature": 0.1,
                         "app_source.key": "<secret>",
                         "app_source.label": "Application",
@@ -232,7 +232,7 @@
                 "config-defaults": {
                     "capell-translation-manager.php": {
                         "ai.max_tokens": "<secret>",
-                        "ai.model": "gpt-4o",
+                        "ai.model": null,
                         "ai.temperature": 0.1,
                         "app_source.key": "<secret>",
                         "app_source.label": "Application",

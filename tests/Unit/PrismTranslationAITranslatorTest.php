@@ -48,6 +48,22 @@ it('returns suggestions when protected translation structure is preserved', func
         ->and($suggestions[0]->key)->toBe('message');
 });
 
+it('keeps a suggestion that has the plural forms or the capital placeholder its language needs', function (string $locale, string $source, string $translation): void {
+    $translator = new PrismTranslationAITranslator(new TranslationPrismProviderFake(json_encode([
+        'translations' => ['message' => $translation],
+    ], JSON_THROW_ON_ERROR)));
+
+    $suggestions = $translator->translateSelected('en', $locale, [
+        new TranslationEntryData('message', $source, null, 'missing', true),
+    ]);
+
+    expect(array_column($suggestions, 'value'))->toBe([$translation]);
+})->with([
+    'three plural forms in Polish' => ['pl', ':count file|:count files', ':count plik|:count pliki|:count plików'],
+    'one form in Japanese' => ['ja', ':count file|:count files', ':count 件のファイル'],
+    'a sentence that starts with the placeholder' => ['de', 'The :attribute is required.', ':Attribute ist erforderlich.'],
+]);
+
 it('asks for new suggestions each time somebody presses the button', function (): void {
     $provider = new TranslationPrismProviderFake('{"translations":{"title":"Bonjour"}}');
     $translator = new PrismTranslationAITranslator($provider);

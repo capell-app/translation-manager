@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Capell\Core\Events\StoredCopiesOutdated;
 use Capell\TranslationManager\Actions\BuildLocalePublishReadinessAction;
 use Capell\TranslationManager\Actions\BuildTranslationMemorySuggestionsAction;
 use Capell\TranslationManager\Actions\CreateLocaleFilesAction;
@@ -35,11 +36,14 @@ use Capell\TranslationManager\Tests\TranslationManagerTestCase;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use Illuminate\Translation\Translator;
 
 uses(TranslationManagerTestCase::class);
 
@@ -296,6 +300,20 @@ it('saves app language files in place while preserving unedited entries', functi
         ->and($values['nested']['body'])->toBe('Bienvenue');
 });
 
+it('has the stored pages made again after words change, once however many files change', function (): void {
+    // Bug caught: visitors kept reading the old words on every stored page after an owner had saved new ones.
+    Event::fake([StoredCopiesOutdated::class]);
+
+    CreateLocaleFilesAction::run('app', 'de', 'en');
+    resolve(DeferredCallbackCollection::class)->invoke();
+    Event::assertNotDispatched(StoredCopiesOutdated::class);
+
+    SaveTranslationEntriesAction::run('app', 'php:messages', 'fr', ['title' => 'Bonjour']);
+    SaveTranslationEntriesAction::run('app', 'php:messages', 'de', ['title' => 'Hallo']);
+    resolve(DeferredCallbackCollection::class)->invoke();
+    Event::assertDispatchedTimes(StoredCopiesOutdated::class, 1);
+});
+
 it('keeps write coordination files outside translation sources', function (): void {
     $targetPath = $this->appLanguagePath . '/fr/messages.php';
 
@@ -317,7 +335,7 @@ it('creates app locale files without blank values so missing strings fall back',
         ->and(trim(File::get($this->appLanguagePath . '/es.json')))->toBe('{}');
 
     app()->setFallbackLocale('en');
-    app('translator')->setLoaded([]);
+    resolve('translator')->setLoaded([]);
 
     expect(trans('messages.title', [], 'es'))->toBe(trans('messages.title', [], 'en'))
         ->and(trans('messages.title', [], 'es'))->not->toBe('');
@@ -692,7 +710,7 @@ it('exports compared translation entries as CSV', function (): void {
     $csv = ExportTranslationEntriesToCsvAction::run('app', 'php:messages', 'en', 'fr');
     $rows = array_map(
         str_getcsv(...),
-        explode(PHP_EOL, trim((string) $csv)),
+        explode(PHP_EOL, trim(ltrim((string) $csv, "\u{FEFF}"))),
     );
 
     expect($rows[0])->toBe(['key', 'source_value', 'target_value', 'status'])
@@ -740,6 +758,14 @@ CSV;
         ->and($result->skippedCount)->toBe(1)
         ->and($values['title'])->toBe('Salut')
         ->and($values['nested']['body'])->toBe('Bienvenue');
+});
+
+it('imports a file a translator saved in a German Excel', function (): void {
+    $csv = mb_convert_encoding("key;source_value;target_value;status\r\ntitle;Hello;Schöne Grüße;changed\r\n", 'Windows-1252', 'UTF-8');
+
+    ImportTranslationEntriesFromCsvAction::run('app', 'php:messages', 'fr', (string) $csv);
+
+    expect(data_get(File::getRequire($this->appLanguagePath . '/fr/messages.php'), 'title'))->toBe('Schöne Grüße');
 });
 
 it('imports JSON target translation values from CSV without splitting dotted keys', function (): void {
@@ -952,6 +978,20 @@ it('writes package translations to Laravel override files by default', function 
         ->and($values['heading'])->toBe('Titre de package');
 });
 
+it('shows the saved wording of a package whose provider does not name its namespace', function (): void {
+    // Navigation, Publishing Studio, Media Library and the themes register their wording like this.
+    File::put($this->packagePath . '/composer.json', json_encode([
+        'name' => 'capell-app/fixture-package',
+    ], JSON_THROW_ON_ERROR));
+    resolve(Translator::class)->addNamespace('capell-fixture-package', $this->packagePath . '/resources/lang');
+
+    SaveTranslationEntriesAction::run('package:capell-app/fixture-package', 'php:package', 'en', [
+        'heading' => 'Our own heading',
+    ]);
+
+    expect(resolve(Translator::class)->get('capell-fixture-package::package.heading'))->toBe('Our own heading');
+});
+
 it('merges package override files with source files while comparing translations', function (): void {
     File::put($this->packagePath . '/resources/lang/en/package.php', <<<'PHP'
 <?php
@@ -1013,6 +1053,32 @@ PHP);
         'cart' => 'Plusieurs articles',
     ]);
 })->throws(InvalidArgumentException::class, 'The cart translation must preserve the same plural forms as the source string.');
+
+it('duplicates a language whole when one of its entries has a fault', function (): void {
+    File::put($this->appLanguagePath . '/en/messages.php', "<?php return ['cart' => 'You have :count items', 'title' => 'Hello'];");
+    File::put($this->appLanguagePath . '/en/shop.php', "<?php return ['pay' => 'Pay'];");
+    File::put($this->appLanguagePath . '/fr/messages.php', "<?php return ['cart' => 'Vos articles', 'title' => 'Bonjour'];");
+    File::put($this->appLanguagePath . '/fr/shop.php', "<?php return ['pay' => 'Payer'];");
+
+    DuplicateLocaleAction::run('app', 'fr', 'fr_CA');
+
+    expect(File::getRequire($this->appLanguagePath . '/fr_CA/messages.php'))->toBe(['title' => 'Bonjour'])
+        ->and(File::getRequire($this->appLanguagePath . '/fr_CA/shop.php'))->toBe(['pay' => 'Payer']);
+});
+
+it('fills only what is missing when it copies onto a language that has words', function (): void {
+    File::put($this->appLanguagePath . '/en/messages.php', "<?php return ['title' => 'Hello', 'body' => 'Welcome', 'nav' => ['home' => 'Home'], 'menu' => ['open' => 'Open']];");
+    File::put($this->appLanguagePath . '/fr/messages.php', "<?php return ['title' => 'Salut', 'body' => '', 'nav' => 'Navigation'];");
+
+    DuplicateLocaleAction::run('app', 'en', 'fr');
+
+    expect(File::getRequire($this->appLanguagePath . '/fr/messages.php'))->toBe([
+        'title' => 'Salut',
+        'body' => 'Welcome',
+        'nav' => 'Navigation',
+        'menu' => ['open' => 'Open'],
+    ]);
+});
 
 it('suggests translations from exact source-value memory matches', function (): void {
     File::put($this->appLanguagePath . '/en/messages.php', <<<'PHP'
@@ -1110,16 +1176,32 @@ it('checks plural forms only for plural strings and against the selected source 
 
     SaveTranslationEntriesAction::run('app', 'php:messages', 'fr', ['nav' => 'Accueil']);
 
-    expect(fn () => SaveTranslationEntriesAction::run('app', 'php:messages', 'fr', ['items' => '{0} Aucun|[2,*] :count articles']))
+    expect(function (): void {
+        SaveTranslationEntriesAction::run('app', 'php:messages', 'fr', ['items' => '{0} Aucun|[2,*] :count articles']);
+    })
         ->toThrow(TranslationValidationException::class)
         ->and(data_get(File::getRequire($this->appLanguagePath . '/fr/messages.php'), 'nav'))->toBe('Accueil');
 
     // Against a German source whose string has a placeholder, the French edit must keep it.
     File::put($this->appLanguagePath . '/de/messages.php', "<?php return ['nav' => 'Start :name'];");
 
-    expect(fn () => SaveTranslationEntriesAction::run('app', 'php:messages', 'fr', ['nav' => 'Accueil'], 'de'))
+    expect(function (): void {
+        SaveTranslationEntriesAction::run('app', 'php:messages', 'fr', ['nav' => 'Accueil'], 'de');
+    })
         ->toThrow(TranslationValidationException::class);
 });
+
+it('accepts the plural forms and capital placeholders a language needs', function (string $locale, string $source, string $translation): void {
+    File::put($this->appLanguagePath . '/en/messages.php', '<?php return ' . var_export(['line' => $source], true) . ';');
+
+    SaveTranslationEntriesAction::run('app', 'php:messages', $locale, ['line' => $translation]);
+
+    expect(data_get(File::getRequire($this->appLanguagePath . '/' . $locale . '/messages.php'), 'line'))->toBe($translation);
+})->with([
+    'three plural forms in Polish' => ['pl', ':count file|:count files', ':count plik|:count pliki|:count plików'],
+    'one form in Japanese' => ['ja', 'One file|:count files', ':count 件のファイル'],
+    'a sentence that starts with the placeholder' => ['de', 'The :attribute is required.', ':Attribute ist erforderlich.'],
+]);
 
 it('remembers translation memory until a translation is written', function (): void {
     Cache::flush();

@@ -184,6 +184,11 @@
         ],
         "screenshots": [
             {
+                "path": "docs/screenshots/translation-manager-close-up.webp",
+                "alt": "English phrases beside their French translations, with Book a workshop translated as Réserver un atelier.",
+                "caption": "Translate phrase by phrase, with the original wording beside you."
+            },
+            {
                 "path": "docs/assets/marketplace/extension-card.jpg",
                 "alt": "Marketplace card for Translation Manager with two admin screens and the steps Compare, Draft and Save",
                 "caption": "The card summarises the workflow of comparing, drafting and saving translations."

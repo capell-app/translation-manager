@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Capell\TranslationManager\Bridges\AIOrchestrator;
 
 use Capell\AIOrchestrator\Actions\Ai\RecordAiGenerationAction;
+use Capell\AIOrchestrator\Exceptions\AiServiceRefusedException;
 use Capell\AIOrchestrator\Support\Ai\AiResponse;
 use Capell\AIOrchestrator\Support\Ai\PrismProvider;
 use Capell\Core\Facades\CapellCore;
 use Capell\TranslationManager\Contracts\TranslationAITranslator;
 use Capell\TranslationManager\Data\AITranslationSuggestionData;
 use Capell\TranslationManager\Data\TranslationEntryData;
+use Capell\TranslationManager\Exceptions\AITranslationRefusedException;
+use Capell\TranslationManager\Support\PluralForms;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use JsonException;
@@ -35,12 +38,12 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
             return [];
         }
 
-        $model = $this->configuredString('model', 'gpt-4o');
+        $model = $this->provider->model(config('capell-translation-manager.ai.model'));
         $maxTokens = max(1, $this->configuredInteger('max_tokens', 2000));
         $messages = $this->messages($sourceLocale, $targetLocale, $entries);
         $encodedMessages = json_encode($messages, JSON_THROW_ON_ERROR);
 
-        $response = $this->provider->chat([
+        $response = $this->ask([
             'user_id' => Auth::id(),
             'ask_id' => (string) Str::uuid(),
             'model' => $model,
@@ -58,13 +61,13 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
         $translations = $this->translationsFromResponse($response->content);
 
         return array_values(array_filter(array_map(
-            function (TranslationEntryData $entry) use ($translations): ?AITranslationSuggestionData {
+            function (TranslationEntryData $entry) use ($targetLocale, $translations): ?AITranslationSuggestionData {
                 $translation = $translations[$entry->key] ?? null;
 
                 if (! is_string($translation)
                     || trim($translation) === ''
                     || ! is_string($entry->sourceValue)
-                    || ! $this->preservesStructure($entry->sourceValue, $translation)) {
+                    || ! $this->preservesStructure($entry->sourceValue, $translation, $targetLocale)) {
                     return null;
                 }
 
@@ -75,6 +78,21 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
             },
             $entries,
         )));
+    }
+
+    /** @param array<string, mixed> $request */
+    private function ask(array $request): AiResponse
+    {
+        // AI Orchestrator is optional to this package, though always present when this class is bound.
+        if (! CapellCore::isPackageAvailable('capell-app/ai-orchestrator')) {
+            throw new AITranslationRefusedException;
+        }
+
+        try {
+            return $this->provider->chat($request);
+        } catch (AiServiceRefusedException $aiServiceRefusedException) {
+            throw new AITranslationRefusedException($aiServiceRefusedException->getMessage(), $aiServiceRefusedException->getCode(), previous: $aiServiceRefusedException);
+        }
     }
 
     /**
@@ -101,13 +119,34 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
         }
     }
 
-    private function preservesStructure(string $source, string $translation): bool
+    private function preservesStructure(string $source, string $translation, string $targetLocale): bool
     {
-        return $this->tokens($source, '/(?<!:):[A-Za-z_][A-Za-z0-9_]*/') === $this->tokens($translation, '/(?<!:):[A-Za-z_][A-Za-z0-9_]*/')
+        $sourcePlural = $this->pluralStructure($source);
+        $translatedPlural = $this->pluralStructure($translation);
+        $formsOfTheLanguage = $sourcePlural['branches'] > 1
+            && $sourcePlural['selectors'] === []
+            && $translatedPlural['selectors'] === []
+            && $translatedPlural['branches'] === PluralForms::count($targetLocale);
+
+        return $this->laravelPlaceholders($source, $formsOfTheLanguage) === $this->laravelPlaceholders($translation, $formsOfTheLanguage)
             && $this->tokens($source, '/\{[A-Za-z_][A-Za-z0-9_]*\}/') === $this->tokens($translation, '/\{[A-Za-z_][A-Za-z0-9_]*\}/')
             && $this->tokens($source, '/%(?:\d+\$)?[-+0-9.\']*[bcdeEfFgGosuxX]/') === $this->tokens($translation, '/%(?:\d+\$)?[-+0-9.\']*[bcdeEfFgGosuxX]/')
             && $this->tokens($source, '/<\/?[A-Za-z][^>]*>/', false) === $this->tokens($translation, '/<\/?[A-Za-z][^>]*>/', false)
-            && $this->pluralStructure($source) === $this->pluralStructure($translation);
+            && ($formsOfTheLanguage || $sourcePlural === $translatedPlural);
+    }
+
+    /**
+     * Laravel fills in :name, :Name and :NAME alike. A language with more or fewer plural forms repeats a
+     * placeholder more or less often, so for those only the names count.
+     *
+     * @return list<string>
+     */
+    private function laravelPlaceholders(string $value, bool $namesOnly): array
+    {
+        $placeholders = array_map(strtolower(...), $this->tokens($value, '/(?<!:):[A-Za-z_][A-Za-z0-9_]*/'));
+        sort($placeholders, SORT_STRING);
+
+        return $namesOnly ? array_values(array_unique($placeholders)) : $placeholders;
     }
 
     /** @return list<string> */
@@ -199,13 +238,6 @@ final readonly class PrismTranslationAITranslator implements TranslationAITransl
             static fn (mixed $translation, mixed $key): bool => is_string($key) && is_string($translation),
             ARRAY_FILTER_USE_BOTH,
         );
-    }
-
-    private function configuredString(string $key, string $fallback): string
-    {
-        $value = config("capell-translation-manager.ai.{$key}", $fallback);
-
-        return is_string($value) && trim($value) !== '' ? trim($value) : $fallback;
     }
 
     private function configuredInteger(string $key, int $fallback): int

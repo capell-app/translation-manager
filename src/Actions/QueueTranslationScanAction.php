@@ -33,6 +33,7 @@ final class QueueTranslationScanAction
                 ->where('source_key', $sourceKey)
                 ->where('source_locale', $sourceLocale)
                 ->whereIn('status', ['queued', 'running'])
+                ->where('updated_at', '>', now()->subMinutes(TranslationScanRun::LostAfterMinutes))
                 ->latest('id')
                 ->first();
 
@@ -49,7 +50,7 @@ final class QueueTranslationScanAction
 
             $runId = $run->getKey();
             throw_unless(is_int($runId), InvalidArgumentException::class, 'Translation scan run must have an integer key.');
-            RunTranslationScanJob::dispatch($runId)->afterCommit();
+            dispatch(new RunTranslationScanJob($runId))->afterCommit();
 
             return $run;
         });

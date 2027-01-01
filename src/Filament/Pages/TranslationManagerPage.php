@@ -6,6 +6,7 @@ namespace Capell\TranslationManager\Filament\Pages;
 
 use BackedEnum;
 use Capell\Admin\Enums\NavigationGroupEnum;
+use Capell\Admin\Support\Notifications\FailureReason;
 use Capell\TranslationManager\Actions\CreateLocaleFilesAction;
 use Capell\TranslationManager\Actions\DuplicateLocaleAction;
 use Capell\TranslationManager\Actions\ExportTranslationEntriesToCsvAction;
@@ -30,6 +31,7 @@ use Capell\TranslationManager\Data\TranslationFileData;
 use Capell\TranslationManager\Data\TranslationImportData;
 use Capell\TranslationManager\Data\TranslationLocaleOperationData;
 use Capell\TranslationManager\Data\TranslationSourceData;
+use Capell\TranslationManager\Exceptions\AITranslationRefusedException;
 use Capell\TranslationManager\Exceptions\TranslationImportFormatException;
 use Capell\TranslationManager\Exceptions\TranslationValidationException;
 use Capell\TranslationManager\Models\TranslationScanRun;
@@ -243,6 +245,17 @@ final class TranslationManagerPage extends Page
         $this->refreshScanResult(QueueTranslationScanAction::MissingKeys, $this->missingKeysScanRunId);
     }
 
+    public function scanStatusLabel(string $status): string
+    {
+        return match ($status) {
+            'running' => (string) __('capell-translation-manager::package.scan_status_running'),
+            'succeeded' => (string) __('capell-translation-manager::package.scan_status_finished'),
+            'failed' => (string) __('capell-translation-manager::package.scan_status_failed'),
+            'stuck' => (string) __('capell-translation-manager::package.scan_status_stuck'),
+            default => (string) __('capell-translation-manager::package.scan_status_waiting'),
+        };
+    }
+
     public function saveTranslations(): bool
     {
         TranslationManagerAuthorization::authorizeManage();
@@ -267,9 +280,10 @@ final class TranslationManagerPage extends Page
                 ->send();
 
             return false;
-        } catch (Throwable) {
+        } catch (Throwable $throwable) {
             Notification::make()
                 ->title(__('capell-translation-manager::package.save_failed'))
+                ->body(FailureReason::of($throwable)->toHtml())
                 ->danger()
                 ->send();
 
@@ -465,6 +479,7 @@ final class TranslationManagerPage extends Page
                 ->visible(fn (): bool => TranslationManagerAuthorization::canManage())
                 ->label(__('capell-translation-manager::package.duplicate_locale'))
                 ->icon(Heroicon::OutlinedDocumentDuplicate)
+                ->modalDescription(__('capell-translation-manager::package.duplicate_locale_description'))
                 ->extraAttributes(['class' => 'hidden'])
                 ->schema([
                     Select::make('from_locale')
@@ -534,7 +549,7 @@ final class TranslationManagerPage extends Page
                         ->label(__('capell-translation-manager::package.import_file'))
                         ->helperText(__('capell-translation-manager::package.import_file_help', ['size' => (int) ceil($this->importMaxBytes() / 1024)]))
                         ->maxSize((int) ceil($this->importMaxBytes() / 1024))
-                        ->acceptedFileTypes(['text/csv', 'text/plain', 'application/xml', 'text/xml', 'application/x-xliff+xml', 'text/x-gettext-translation', 'application/octet-stream'])
+                        ->acceptedFileTypes(['text/csv', 'application/vnd.ms-excel', 'text/plain', 'application/xml', 'text/xml', 'application/x-xliff+xml', 'text/x-gettext-translation', 'application/octet-stream'])
                         ->storeFiles(false)
                         ->columnSpanFull(),
                     Textarea::make('contents')
@@ -626,9 +641,10 @@ final class TranslationManagerPage extends Page
             } else {
                 DuplicateLocaleAction::run($this->sourceKey, $operation->fromLocale, $operation->targetLocale);
             }
-        } catch (Throwable) {
+        } catch (Throwable $throwable) {
             Notification::make()
                 ->title(__('capell-translation-manager::package.locale_operation_failed'))
+                ->body(FailureReason::of($throwable)->toHtml())
                 ->danger()
                 ->send();
 
@@ -846,8 +862,8 @@ final class TranslationManagerPage extends Page
             Notification::make()->title(__('capell-translation-manager::package.import_failed'))->body($message)->danger()->send();
 
             return false;
-        } catch (Throwable) {
-            Notification::make()->title(__('capell-translation-manager::package.import_failed'))->danger()->send();
+        } catch (Throwable $throwable) {
+            Notification::make()->title(__('capell-translation-manager::package.import_failed'))->body(FailureReason::of($throwable)->toHtml())->danger()->send();
 
             return false;
         }
@@ -1062,6 +1078,12 @@ final class TranslationManagerPage extends Page
             $this->missingKeysScanStatus = $run->status;
         }
 
+        if ($run->isStuck()) {
+            $this->stopWaitingForScan($type);
+
+            return;
+        }
+
         if (! in_array($run->status, ['succeeded', 'failed'], true)) {
             return;
         }
@@ -1088,6 +1110,19 @@ final class TranslationManagerPage extends Page
                 $this->missingKeysScanRunId = null;
             }
         }
+    }
+
+    private function stopWaitingForScan(string $type): void
+    {
+        if ($type === QueueTranslationScanAction::Readiness) {
+            $this->readinessScanRunId = null;
+            $this->readinessScanStatus = 'stuck';
+
+            return;
+        }
+
+        $this->missingKeysScanRunId = null;
+        $this->missingKeysScanStatus = 'stuck';
     }
 
     private function downloadFilename(string $format): string
@@ -1121,7 +1156,19 @@ final class TranslationManagerPage extends Page
             $this->entries,
         ));
 
-        $suggestions = TranslateSelectedEntriesAction::run($this->sourceLocale, $this->targetLocale, $entryData, $this->selectedEntryKeys, $this->sourceKey);
+        try {
+            $suggestions = TranslateSelectedEntriesAction::run($this->sourceLocale, $this->targetLocale, $entryData, $this->selectedEntryKeys, $this->sourceKey);
+        } catch (AITranslationRefusedException $aiTranslationRefusedException) {
+            Notification::make()
+                ->title(__('capell-translation-manager::package.not_translated'))
+                ->body($aiTranslationRefusedException->getMessage())
+                ->danger()
+                ->persistent()
+                ->send();
+
+            return;
+        }
+
         $suggestionsByKey = [];
 
         foreach ($suggestions as $suggestion) {
@@ -1129,6 +1176,16 @@ final class TranslationManagerPage extends Page
         }
 
         $this->pendingAiSuggestions = $suggestionsByKey;
+
+        if ($suggestionsByKey === []) {
+            Notification::make()
+                ->title(__('capell-translation-manager::package.not_translated'))
+                ->body(__('capell-translation-manager::package.no_suggestions'))
+                ->warning()
+                ->send();
+
+            return;
+        }
 
         Notification::make()
             ->title(__('capell-translation-manager::package.translated'))

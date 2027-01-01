@@ -8,6 +8,8 @@ use Capell\TranslationManager\Actions\BuildTranslationReadinessMatrixAction;
 use Capell\TranslationManager\Actions\ListInstalledLocalesAction;
 use Capell\TranslationManager\Actions\QueueTranslationScanAction;
 use Capell\TranslationManager\Actions\ScanMissingTranslationKeysAction;
+use Capell\TranslationManager\Contracts\TranslationFileStore;
+use Capell\TranslationManager\Contracts\TranslationSourceResolver;
 use Capell\TranslationManager\Data\LocaleSummaryData;
 use Capell\TranslationManager\Models\TranslationScanRun;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -46,6 +48,11 @@ final class RunTranslationScanJob implements ShouldBeUnique, ShouldQueue
             'started_at' => $run->started_at ?? now(),
             'error_message' => null,
         ]);
+
+        // A queue worker keeps running while people save wording in other processes, so the files it read for an
+        // earlier scan are read again.
+        app()->forgetInstance(TranslationFileStore::class);
+        app()->forgetInstance(TranslationSourceResolver::class);
 
         // Keep the run eligible for retries; only failed() records terminal failure.
         $run->update([

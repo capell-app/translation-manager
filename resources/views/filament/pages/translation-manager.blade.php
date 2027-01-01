@@ -231,7 +231,7 @@
                     </div>
                 @elseif ($readinessScanStatus !== null)
                     <p class="text-sm text-gray-600 dark:text-gray-300">
-                        {{ __('capell-translation-manager::package.scan_in_progress') }}
+                        {{ $readinessScanStatus === 'stuck' ? __('capell-translation-manager::package.scan_status', ['status' => $this->scanStatusLabel('stuck')]) : __('capell-translation-manager::package.scan_in_progress') }}
                     </p>
                 @endif
 
@@ -416,6 +416,13 @@
                             </button>
                             <button
                                 type="button"
+                                wire:click="mountAction('exportXliff2')"
+                                class="text-sm font-medium text-primary-600 hover:underline dark:text-primary-400"
+                            >
+                                {{ __('capell-translation-manager::package.export_xliff2') }}
+                            </button>
+                            <button
+                                type="button"
                                 wire:click="mountAction('exportPo')"
                                 class="text-sm font-medium text-primary-600 hover:underline dark:text-primary-400"
                             >
@@ -465,7 +472,7 @@
                             @if ($missingKeysScanStatus !== null)
                                 <span
                                     class="text-xs text-gray-500 dark:text-gray-400"
-                                    >{{ __('capell-translation-manager::package.scan_status', ['status' => $missingKeysScanStatus]) }}</span
+                                    >{{ __('capell-translation-manager::package.scan_status', ['status' => $this->scanStatusLabel($missingKeysScanStatus)]) }}</span
                                 >
                             @endif
                         </div>
@@ -606,9 +613,9 @@
                                     </td>
                                     <td class="py-3 pr-3 align-top">
                                         <div
-                                            class="min-h-10 rounded-md bg-gray-50 p-2 whitespace-pre-wrap text-gray-700 dark:bg-white/5 dark:text-gray-300"
+                                            class="min-h-10 rounded-md bg-gray-50 p-2 text-gray-700 dark:bg-white/5 dark:text-gray-300"
                                         >
-                                            {{ $entry['sourceValue'] }}
+                                            {!! nl2br(e($entry['sourceValue'])) !!}
                                         </div>
                                     </td>
                                     <td class="py-3 align-top">
@@ -632,9 +639,9 @@
                                                         {{ __('capell-translation-manager::package.ai_suggestion') }}
                                                     </div>
                                                     <div
-                                                        class="mt-1 whitespace-pre-wrap text-gray-700 dark:text-gray-300"
+                                                        class="mt-1 text-gray-700 dark:text-gray-300"
                                                     >
-                                                        {{ $pendingAiSuggestions[$entry['key']] }}
+                                                        {!! nl2br(e($pendingAiSuggestions[$entry['key']])) !!}
                                                     </div>
                                                     <div
                                                         class="mt-2 flex gap-2"
@@ -657,9 +664,9 @@
                                             @endif
                                         @else
                                             <div
-                                                class="min-h-10 rounded-md bg-gray-50 p-2 whitespace-pre-wrap text-gray-500 dark:bg-white/5"
+                                                class="min-h-10 rounded-md bg-gray-50 p-2 text-gray-500 dark:bg-white/5"
                                             >
-                                                {{ $entry['targetValue'] }}
+                                                {!! nl2br(e($entry['targetValue'])) !!}
                                             </div>
                                         @endif
                                     </td>

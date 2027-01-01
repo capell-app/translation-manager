@@ -18,6 +18,7 @@ use Capell\TranslationManager\Contracts\TranslationAITranslator;
 use Capell\TranslationManager\Data\AITranslationSuggestionData;
 use Capell\TranslationManager\Data\TranslationEntryData;
 use Capell\TranslationManager\Enums\TranslationManagerPermission;
+use Capell\TranslationManager\Exceptions\AITranslationRefusedException;
 use Capell\TranslationManager\Filament\Pages\TranslationManagerPage;
 use Capell\TranslationManager\Providers\TranslationManagerServiceProvider;
 use Capell\TranslationManager\Tests\Fixtures\TranslationImportActor;
@@ -37,6 +38,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Auth\User as AuthenticatableUser;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
@@ -240,6 +242,32 @@ it('switches to the Prism translator and persists an accepted translation when A
     });
 });
 
+it('tells the translator why the AI service gave no drafts', function (): void {
+    app()->instance(TranslationAITranslator::class, new class implements TranslationAITranslator
+    {
+        public function available(): bool
+        {
+            return true;
+        }
+
+        public function translateSelected(string $sourceLocale, string $targetLocale, array $entries): array
+        {
+            throw new AITranslationRefusedException('The service refused the key.');
+        }
+    });
+
+    $page = resolve(TranslationManagerPage::class);
+    $page->mount();
+    $page->sourceKey = 'app';
+    $page->refreshBrowser();
+    $page->selectedEntryKeys = ['title'];
+
+    translationManagerRunAction(translationManagerHeaderAction($page, 'translateSelected'));
+
+    expect($page->pendingAiSuggestions)->toBe([])
+        ->and(translationManagerLastNotice()['body'] ?? null)->toBe('The service refused the key.');
+});
+
 it('only saves server-authorized editable translation keys from Livewire state', function (): void {
     $page = resolve(TranslationManagerPage::class);
     $page->mount();
@@ -382,6 +410,14 @@ it('persists selected source locale file and filter between page visits', functi
         ->and($page->readinessMatrix)->not->toBeEmpty();
 });
 
+it('says how a scan stands in the language of the reader', function (string $status): void {
+    app()->setLocale('de');
+
+    expect(resolve(TranslationManagerPage::class)->scanStatusLabel($status))
+        ->not->toContain($status)
+        ->not->toContain('capell-translation-manager::');
+})->with(['queued', 'running', 'succeeded', 'failed', 'stuck']);
+
 it('rejects pending AI suggestions without changing target values', function (): void {
     $page = resolve(TranslationManagerPage::class);
     $page->mount();
@@ -465,6 +501,48 @@ describe('Livewire translation journey', function (): void {
         Filament::setCurrentPanel($panel);
     });
 
+    it('stops asking about a scan that no queue worker picks up, and says so', function (string $action): void {
+        Queue::fake();
+        $page = Livewire::test(TranslationManagerPage::class)->set('sourceKey', 'app')->callAction($action);
+
+        expect($page->html())->toContain('wire:poll');
+
+        $this->travel(6)->minutes();
+        $page->call('refreshScanResults')
+            ->assertSee(__('capell-translation-manager::package.scan_status_stuck'))
+            ->assertSet('readinessScanRunId', null)
+            ->assertSet('missingKeysScanRunId', null);
+
+        expect($page->html())->not->toContain('wire:poll');
+    })->with(['publishReadiness', 'scanMissingKeys']);
+
+    it('says that the AI sent nothing usable instead of announcing suggestions', function (): void {
+        app()->instance(TranslationAITranslator::class, new class implements TranslationAITranslator
+        {
+            public function available(): bool
+            {
+                return true;
+            }
+
+            public function translateSelected(string $sourceLocale, string $targetLocale, array $entries): array
+            {
+                return [];
+            }
+        });
+
+        Livewire::test(TranslationManagerPage::class)
+            ->set('sourceKey', 'app')
+            ->set('selectedEntryKeys', ['title'])
+            ->callAction('translateSelected')
+            ->assertNotified(__('capell-translation-manager::package.not_translated'));
+    });
+
+    it('offers every file format wherever it offers CSV', function (string $format): void {
+        $html = Livewire::test(TranslationManagerPage::class)->set('sourceKey', 'app')->html();
+
+        expect(substr_count($html, "mountAction('{$format}')"))->toBe(substr_count($html, "mountAction('exportCsv')"));
+    })->with(['exportXliff', 'exportXliff2', 'exportPo']);
+
     it('guards import decisions without losing edits or writing on cancellation', function (string $decision): void {
         File::put($this->appLanguagePath . '/en/messages.php', "<?php return ['title' => 'Hello', 'body' => 'Body'];");
         File::put($this->appLanguagePath . '/fr/messages.php', "<?php return ['title' => '', 'body' => ''];");
@@ -531,8 +609,8 @@ describe('Livewire translation journey', function (): void {
             $component->assertSet('entries.0.targetValue', 'Bonjour')->assertSet('unsavedEntryCount', 1);
             expect(File::getRequire($this->appLanguagePath . '/fr/messages.php'))->toBe(['title' => 'Avant']);
         } else {
-            // Creating an existing locale keeps what it already holds; duplicating overwrites it with the source.
-            $expected = $action === 'createLocale' ? ($decision === 'saveAndContinue' ? 'Bonjour' : 'Avant') : 'Hello';
+            // Creating or duplicating onto an existing locale keeps what it already holds.
+            $expected = $decision === 'saveAndContinue' ? 'Bonjour' : 'Avant';
             $component->assertSet('entries.0.targetValue', $expected)->assertSet('unsavedEntryCount', 0);
             expect(File::getRequire($this->appLanguagePath . '/fr/messages.php'))->toBe(['title' => $expected]);
         }

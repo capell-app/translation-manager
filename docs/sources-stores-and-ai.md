@@ -31,8 +31,8 @@ Writes still use Laravel override paths for package and vendor sources unless `p
 
 When a non-empty target value is saved or imported, Translation Manager compares it with the configured source locale:
 
-- source placeholders such as `:count` must still appear in the target value;
-- plural strings using pipe delimiters must keep the same number of plural forms;
+- source placeholders such as `:count` must still appear in the target value, in any case (`:Count` counts);
+- plural strings using pipe delimiters must keep the same number of plural forms, or have as many as Laravel uses for the target language;
 - blank target values are allowed and remain `missing`.
 
 The store also records per-key source hashes in a `*.capell-meta.json` sidecar when target files are saved or imported. Comparisons use those hashes for key-level stale detection. Files that predate the metadata continue using file modification times until they are saved again.

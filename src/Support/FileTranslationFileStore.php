@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\TranslationManager\Support;
 
+use Capell\Core\Events\StoredCopiesOutdated;
 use Capell\TranslationManager\Actions\BuildTranslationMemorySuggestionsAction;
 use Capell\TranslationManager\Contracts\TranslationFileStore;
 use Capell\TranslationManager\Data\LocaleSummaryData;
@@ -182,6 +183,7 @@ final class FileTranslationFileStore implements TranslationFileStore
     {
         $this->localeValidator->assertValid($sourceLocale);
         $this->localeValidator->assertValid($targetLocale);
+
         $path = $this->path($source, $fileKey, $targetLocale, true);
 
         return $this->withExclusiveWriteLock($path, function () use ($fileKey, $path, $source, $sourceLocale, $targetLocale): array {
@@ -213,14 +215,26 @@ final class FileTranslationFileStore implements TranslationFileStore
         $this->localeValidator->assertValid($targetLocale);
 
         foreach ($this->files($source, $fromLocale, $fromLocale) as $file) {
-            $values = TranslationArray::flattenStrings($this->read($source, $file->key, $fromLocale, false));
+            $values = $this->withoutTranslatedKeys(
+                $file->key,
+                TranslationArray::flattenStrings($this->read($source, $file->key, $fromLocale, false)),
+                TranslationArray::flattenStrings($this->read($source, $file->key, $targetLocale, false)),
+            );
 
-            $this->write(new TranslationWriteData(
-                source: $source,
-                fileKey: $file->key,
-                locale: $targetLocale,
-                values: $values,
-            ));
+            if ($values === [] && $this->existingPath($source, $file->key, $targetLocale) !== null) {
+                continue;
+            }
+
+            try {
+                $this->write(new TranslationWriteData($source, $file->key, $targetLocale, $values));
+            } catch (TranslationValidationException) {
+                // One entry with a fault must not stop the copy half way: it stays missing, so it is found and mended.
+                $this->write(new TranslationWriteData($source, $file->key, $targetLocale, array_filter(
+                    $values,
+                    fn (string $value, string $key): bool => $this->valueIsValid($source, $file->key, $targetLocale, $key, $value),
+                    ARRAY_FILTER_USE_BOTH,
+                )));
+            }
         }
     }
 
@@ -255,6 +269,13 @@ final class FileTranslationFileStore implements TranslationFileStore
             $this->publishArtifactsAtomically($artifacts);
         });
         $this->flushSourceCache($write->source);
+
+        if ($write->values !== []) {
+            // Visitors may read these words on any page, so the stored pages are made again: once, however many files change.
+            defer(static function (): void {
+                event(new StoredCopiesOutdated);
+            }, 'capell-translation-manager:stored-copies', always: true);
+        }
     }
 
     public function exportCsv(TranslationSourceData $source, string $fileKey, string $sourceLocale, string $targetLocale): string
@@ -264,6 +285,8 @@ final class FileTranslationFileStore implements TranslationFileStore
         throw_if($stream === false, InvalidArgumentException::class, 'Unable to open temporary translation CSV stream.');
 
         try {
+            // Without this mark Excel reads the file in the system's own character set and shows "Ã¼" for "ü".
+            fwrite($stream, "\u{FEFF}");
             fputcsv($stream, ['key', 'source_value', 'target_value', 'status'], escape: '\\');
 
             foreach ($this->comparison($source, $fileKey, $sourceLocale, $targetLocale) as $entry) {
@@ -291,10 +314,11 @@ final class FileTranslationFileStore implements TranslationFileStore
         throw_if($stream === false, InvalidArgumentException::class, 'Unable to open temporary translation CSV stream.');
 
         try {
-            fwrite($stream, $contents);
+            fwrite($stream, $this->readableCsv($contents));
             rewind($stream);
 
-            $headers = $this->readCsvHeaders($stream);
+            $separator = $this->csvSeparator($contents);
+            $headers = $this->readCsvHeaders($stream, $separator);
             $keyIndex = array_search('key', $headers, true);
             $targetValueIndex = array_search('target_value', $headers, true);
 
@@ -305,7 +329,7 @@ final class FileTranslationFileStore implements TranslationFileStore
             $diagnostics = [];
             $position = 1;
 
-            while (($row = fgetcsv($stream, escape: '\\')) !== false) {
+            while (($row = fgetcsv($stream, separator: $separator, escape: '\\')) !== false) {
                 $position++;
                 $key = $this->csvCell($row, $keyIndex);
 
@@ -360,6 +384,45 @@ final class FileTranslationFileStore implements TranslationFileStore
         }
 
         return true;
+    }
+
+    /**
+     * What the target language already says stays: a copy only fills what is missing or blank there.
+     *
+     * @param  array<string, string>  $values
+     * @param  array<string, string>  $translated
+     * @return array<string, string>
+     */
+    private function withoutTranslatedKeys(string $fileKey, array $values, array $translated): array
+    {
+        $translated = array_filter($translated, static fn (string $value): bool => trim($value) !== '');
+        $taken = $translated;
+
+        if ($fileKey !== 'json') {
+            // "nav.home" cannot be added beside a text called "nav", nor the other way round, without replacing it.
+            foreach (array_keys($translated) as $key) {
+                while (($dot = strrpos((string) $key, '.')) !== false) {
+                    $key = substr((string) $key, 0, $dot);
+                    $taken[$key] = '';
+                }
+            }
+        }
+
+        return array_filter($values, static function (string $key) use ($fileKey, $taken, $translated): bool {
+            if (array_key_exists($key, $taken)) {
+                return false;
+            }
+
+            while ($fileKey !== 'json' && ($dot = strrpos($key, '.')) !== false) {
+                $key = substr($key, 0, $dot);
+
+                if (array_key_exists($key, $translated)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }, ARRAY_FILTER_USE_KEY);
     }
 
     /**
@@ -437,8 +500,8 @@ final class FileTranslationFileStore implements TranslationFileStore
         try {
             // capell-security-scan: local-stream reads a lock file beside the translation files
             $lock = fopen($lockPath, 'c+b');
-        } catch (Throwable $exception) {
-            throw TranslationFileWriteException::lockFailed($path, $exception);
+        } catch (Throwable $throwable) {
+            throw TranslationFileWriteException::lockFailed($path, $throwable);
         }
 
         if ($lock === false) {
@@ -486,16 +549,18 @@ final class FileTranslationFileStore implements TranslationFileStore
             }
 
             $this->assertPlaceholdersPreserved($key, $sourceValue, $targetValue);
-            $this->assertPluralFormsPreserved($key, $sourceValue, $targetValue);
+            $this->assertPluralFormsPreserved($key, $write->locale, $sourceValue, $targetValue);
             $this->assertGlossaryTermsPreserved($key, $write->locale, $sourceValue, $targetValue);
         }
     }
 
     private function assertPlaceholdersPreserved(string $key, string $sourceValue, string $targetValue): void
     {
-        $missingPlaceholders = array_values(array_diff(
+        // Laravel fills in :name, :Name and :NAME alike, and a translation may start with the word: ":Attribute muss ...".
+        $targetPlaceholders = array_map(strtolower(...), $this->placeholders($targetValue));
+        $missingPlaceholders = array_values(array_filter(
             $this->placeholders($sourceValue),
-            $this->placeholders($targetValue),
+            static fn (string $placeholder): bool => ! in_array(strtolower($placeholder), $targetPlaceholders, true),
         ));
 
         throw_if($missingPlaceholders !== [], TranslationValidationException::class, __(
@@ -507,12 +572,18 @@ final class FileTranslationFileStore implements TranslationFileStore
         ));
     }
 
-    private function assertPluralFormsPreserved(string $key, string $sourceValue, string $targetValue): void
+    private function assertPluralFormsPreserved(string $key, string $locale, string $sourceValue, string $targetValue): void
     {
         $sourcePluralCount = substr_count($sourceValue, '|');
 
         // A pipe only separates plural forms in a plural string; "Home | About" is ordinary text.
         if ($sourcePluralCount === 0 || ! $this->isPluralString($sourceValue)) {
+            return;
+        }
+
+        // Polish needs three forms where English has two, and Japanese one. Forms with their own numbers stay as they are.
+        if (preg_match('/(?:^|\|)\s*[{\[]/', $sourceValue . '|' . $targetValue) !== 1
+            && substr_count($targetValue, '|') + 1 === PluralForms::count($locale)) {
             return;
         }
 
@@ -608,8 +679,8 @@ final class FileTranslationFileStore implements TranslationFileStore
             $values = require $path;
 
             return $this->validatedTranslationMap($values, 'PHP');
-        } catch (Throwable $exception) {
-            throw TranslationFileWriteException::readingFailed($path, $exception);
+        } catch (Throwable $throwable) {
+            throw TranslationFileWriteException::readingFailed($path, $throwable);
         }
     }
 
@@ -736,7 +807,7 @@ final class FileTranslationFileStore implements TranslationFileStore
             }
 
             $journalPublished = false;
-        } catch (Throwable $exception) {
+        } catch (Throwable $throwable) {
             if ($journalPublished && $this->filesystem->exists($journalPath)) {
                 try {
                     $this->recoverInterruptedPublication($translationPath);
@@ -745,7 +816,7 @@ final class FileTranslationFileStore implements TranslationFileStore
                 }
             }
 
-            throw $exception;
+            throw $throwable;
         } finally {
             foreach ($stagedPaths as $temporaryPath) {
                 if ($this->filesystem->exists($temporaryPath)) {
@@ -770,10 +841,10 @@ final class FileTranslationFileStore implements TranslationFileStore
                 $artifact['type'],
                 $artifact['path'],
             );
-        } catch (Throwable $exception) {
+        } catch (Throwable $throwable) {
             $this->deleteTemporaryArtifact($temporaryPath);
 
-            throw $exception;
+            throw $throwable;
         }
 
         return $temporaryPath;
@@ -785,10 +856,10 @@ final class FileTranslationFileStore implements TranslationFileStore
 
         try {
             $bytesWritten = $this->filesystem->put($temporaryPath, $contents, true);
-        } catch (Throwable $exception) {
+        } catch (Throwable $throwable) {
             $this->deleteTemporaryArtifact($temporaryPath);
 
-            throw TranslationFileWriteException::stagingFailed($path, $exception);
+            throw TranslationFileWriteException::stagingFailed($path, $throwable);
         }
 
         if ($bytesWritten !== strlen($contents)) {
@@ -872,8 +943,8 @@ final class FileTranslationFileStore implements TranslationFileStore
 
         try {
             $encoded = json_encode($metadata, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-        } catch (JsonException $exception) {
-            throw TranslationFileWriteException::encodingFailed($metadataPath, $exception);
+        } catch (JsonException $jsonException) {
+            throw TranslationFileWriteException::encodingFailed($metadataPath, $jsonException);
         }
 
         return [
@@ -898,8 +969,8 @@ final class FileTranslationFileStore implements TranslationFileStore
     {
         try {
             $published = $this->filesystem->move($temporaryPath, $path);
-        } catch (Throwable $exception) {
-            throw TranslationFileWriteException::publicationFailed($path, $exception);
+        } catch (Throwable $throwable) {
+            throw TranslationFileWriteException::publicationFailed($path, $throwable);
         }
 
         if (! $published) {
@@ -934,8 +1005,8 @@ final class FileTranslationFileStore implements TranslationFileStore
                 'version' => 1,
                 'artifacts' => $artifacts,
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . PHP_EOL;
-        } catch (JsonException $exception) {
-            throw TranslationFileWriteException::encodingFailed($journalPath, $exception);
+        } catch (JsonException $jsonException) {
+            throw TranslationFileWriteException::encodingFailed($journalPath, $jsonException);
         }
 
         $this->publishContentsAtomically($journalPath, $contents);
@@ -951,8 +1022,8 @@ final class FileTranslationFileStore implements TranslationFileStore
 
         try {
             $journal = json_decode($this->filesystem->get($journalPath), true, flags: JSON_THROW_ON_ERROR);
-        } catch (Throwable $exception) {
-            throw TranslationFileWriteException::rollbackFailed($translationPath, $exception);
+        } catch (Throwable $throwable) {
+            throw TranslationFileWriteException::rollbackFailed($translationPath, $throwable);
         }
 
         if (! is_array($journal) || ($journal['version'] ?? null) !== 1 || ! is_array($journal['artifacts'] ?? null)) {
@@ -1274,9 +1345,9 @@ final class FileTranslationFileStore implements TranslationFileStore
      * @param  resource  $stream
      * @return array<int, string>
      */
-    private function readCsvHeaders(mixed $stream): array
+    private function readCsvHeaders(mixed $stream, string $separator): array
     {
-        $headers = fgetcsv($stream, escape: '\\');
+        $headers = fgetcsv($stream, separator: $separator, escape: '\\');
 
         throw_if($headers === false, TranslationImportFormatException::class, 'csv_headers');
 
@@ -1284,6 +1355,22 @@ final class FileTranslationFileStore implements TranslationFileStore
             static fn (mixed $header): string => ltrim(is_string($header) ? $header : '', "\u{FEFF}"),
             $headers,
         );
+    }
+
+    /** Excel's plain CSV is written in the Windows character set. */
+    private function readableCsv(string $contents): string
+    {
+        return mb_check_encoding($contents, 'UTF-8')
+            ? $contents
+            : mb_convert_encoding($contents, 'UTF-8', 'Windows-1252');
+    }
+
+    /** Excel separates cells with a semicolon wherever the comma is the decimal sign, as in Germany. */
+    private function csvSeparator(string $contents): string
+    {
+        $headers = (string) strtok($contents, "\r\n");
+
+        return substr_count($headers, ';') > substr_count($headers, ',') ? ';' : ',';
     }
 
     /**

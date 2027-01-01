@@ -7,6 +7,7 @@ namespace Capell\TranslationManager\Support;
 use Capell\TranslationManager\Contracts\TranslationSourceResolver;
 use Capell\TranslationManager\Data\TranslationSourceData;
 use Composer\InstalledVersions;
+use Illuminate\Translation\Translator;
 use InvalidArgumentException;
 use ReflectionClass;
 
@@ -16,6 +17,11 @@ final class ConfigTranslationSourceResolver implements TranslationSourceResolver
      * @var array<int, TranslationSourceData>|null
      */
     private ?array $resolvedSources = null;
+
+    /**
+     * @var array<string, list<string>>|null
+     */
+    private ?array $registeredNamespaces = null;
 
     public function sources(): array
     {
@@ -149,7 +155,7 @@ final class ConfigTranslationSourceResolver implements TranslationSourceResolver
         }
 
         $packageName = $composer['name'];
-        $namespace = $this->packageTranslationNamespace($composer, $packageName);
+        $namespace = $this->registeredNamespace($languagePath, $this->packageTranslationNamespace($composer, $packageName));
         $label = str($packageName)->after('/')->headline()->toString();
 
         return new TranslationSourceData(
@@ -161,6 +167,40 @@ final class ConfigTranslationSourceResolver implements TranslationSourceResolver
             type: 'package',
             sourceWritable: config('capell-translation-manager.package_source_writes', false) === true,
         );
+    }
+
+    /**
+     * Laravel reads a site's own copy of a package's wording from the folder named after the namespace the package
+     * registered. A copy saved under any other name is never shown, so the guess only stands in for a package that
+     * is switched off.
+     */
+    private function registeredNamespace(string $languagePath, string $guess): string
+    {
+        $namespaces = $this->registeredNamespaces()[(string) realpath($languagePath)] ?? [];
+
+        return $namespaces === [] || in_array($guess, $namespaces, true) ? $guess : $namespaces[0];
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    private function registeredNamespaces(): array
+    {
+        if ($this->registeredNamespaces !== null) {
+            return $this->registeredNamespaces;
+        }
+
+        $registered = [];
+
+        foreach (resolve(Translator::class)->getLoader()->namespaces() as $namespace => $path) {
+            $directory = realpath($path);
+
+            if ($directory !== false) {
+                $registered[$directory][] = $namespace;
+            }
+        }
+
+        return $this->registeredNamespaces = $registered;
     }
 
     /**

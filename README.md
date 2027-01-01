@@ -2,7 +2,7 @@
 
 <!-- prettier-ignore-start -->
 
-Button labels, form messages and menu text can be translated from one admin page, side by side with the original wording. This wording lives in language files, and the page edits them for you. Open Translations in the System menu and pick a language to see what is missing and what has gone out of date because the original wording was edited.
+Button labels, form messages and menu text can be translated from one admin page, side by side with the original wording. This wording lives in language files, and the page edits them for you. Open Translations in the Developer menu and pick a language to see what is missing and what has gone out of date because the original wording was edited.
 
 It covers the wording built into the system, your theme and installed packages. Page content is translated on each page's language tabs. The view permission opens the page, and changes need the manage permission.
 
@@ -12,7 +12,7 @@ Wording from packages is saved as your own copy, so a package update doesn't ove
 
 - **Price and availability:** Check current availability and price on the [Capell Marketplace listing](https://capell.app/marketplace/extensions/translation-manager).
 - **Licence:** Published under MIT in `composer.json`.
-- **Requires:** `PHP ^8.4`, `capell-app/admin ^1.0.100`, `capell-app/core ^1.0.100`, `lorisleiva/laravel-actions ^2.8`, `spatie/laravel-data ^4.5`, `spatie/laravel-package-tools ^1.14.1`.
+- **Requires:** `PHP ^8.4`, `capell-app/admin ^1.0.101`, `capell-app/core ^1.0.101`, `lorisleiva/laravel-actions ^2.8`, `spatie/laravel-data ^4.5`, `spatie/laravel-package-tools ^1.14.1`.
 - **Install:** `composer require capell-app/translation-manager:@beta`.
 
 ## Quick Start
@@ -30,7 +30,7 @@ A TranslationFileStore contract separates file access from focused comparison an
 
 ## Limits And Pitfalls
 
-- Install the required Capell packages at the versions in `composer.json`: `capell-app/admin ^1.0.100`, `capell-app/core ^1.0.100`.
+- Install the required Capell packages at the versions in `composer.json`: `capell-app/admin ^1.0.101`, `capell-app/core ^1.0.101`.
 - Run migrations before opening package resources or public routes.
 
 ## Screens And Workflow
@@ -48,6 +48,7 @@ A TranslationFileStore contract separates file access from focused comparison an
 - Import translations modal (admin).
 - Review and accept a translation suggestion (admin).
 - Locale publish readiness (admin).
+- Close-up of the translation grid (admin).
 
 ## Install Impact
 

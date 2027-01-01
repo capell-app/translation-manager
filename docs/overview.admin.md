@@ -20,15 +20,15 @@ Translation Manager keeps the application's and installed packages' file-based t
 
 ## Where to find it
 
-Go to **Developer > Translation Manager** in the admin. Access requires the same `Manage:ExtensionsPage` permission used to manage extensions.
+Go to **Developer > Translation Manager** in the admin. Opening it needs the `View:TranslationManagerPage` permission; saving, importing, creating a language and AI drafts need `Manage:TranslationManagerPage`.
 
 ## Before you make changes
 
 - Translation Manager writes PHP and JSON language files directly. The application language directory and package override directory must be writable and must persist across deployments.
 - There is no translation database, version history, automatic backup, or rollback. Keep the language files in version control or take a backup before a large import, locale creation, or duplication.
-- Unsaved edits are guarded before creating or duplicating a locale, including the current target. Stay here cancels without writing; Save and continue saves the edited file before running the requested operation. Creating or duplicating into an existing locale can overwrite its values, including values just saved.
-- Creating a locale writes blank values for every source string. Duplicating a locale copies every translation file from the chosen locale. These multi-file operations are synchronous and are not transactional, so restore from your backup if a write stops part-way through.
-- The configured source locale defaults to `en`. Integrity validation always uses that configured source locale, even if you select a different source locale in the editor, so keep the selection aligned when saving or importing translations.
+- Unsaved edits are guarded before creating or duplicating a locale, including the current target. Stay here cancels without writing; Save and continue saves the edited file before running the requested operation. Duplicating into an existing locale fills only what is missing or blank there; wording it already has stays.
+- Creating a locale writes files without entries, so every string is listed as missing and visitors see the fallback language until it is translated. Duplicating a locale copies the wording of the chosen locale into every file, except entries that lack a placeholder, plural form or glossary term of the original: those are left out and listed as missing. These multi-file operations are synchronous and are not transactional, so restore from your backup if a write stops part-way through.
+- The configured source locale defaults to `en`. Saving checks against the source locale chosen on the page; imports always check against the configured one.
 
 ## Review and publish workflow
 
@@ -42,14 +42,14 @@ If no sidecar exists, Translation Manager falls back to comparing file modificat
 ## Import, export, and validation
 
 - Export operates on the currently selected file and locale. Start from that export when handing translations to another person or system.
-- Import is pasted into the admin form; it is not a file-upload workflow. CSV requires `key` and `target_value` columns. XLIFF and PO imports expect the key conventions used by the corresponding exports.
+- Upload the translated file in the import form, or paste its contents. CSV requires `key` and `target_value` columns. XLIFF and PO imports expect the key conventions used by the corresponding exports.
 - Unsaved edits are guarded before import or reload. Save and continue writes edits first; Discard and continue replaces them only after a successful import; Stay here cancels the operation. Failed saves and imports keep the current entries.
-- Imported keys are merged into the selected target file. The importer does not restrict them to keys in the selected source file, so a wrong-file or foreign key can be added as an **Extra** entry. Check the imported and skipped counts and the first 10 skipped entry positions and reasons, correct them and import again, then review the file and readiness result. Format errors give correction guidance without showing translation values.
-- Before any save or import is written, non-empty translations must retain source placeholders such as `:name`, the source number of plural separators, and any configured glossary term. A validation failure prevents that write.
+- Imported keys are merged into the selected target file. A key that the source language does not have, or a blank value, is skipped and never written. Check the imported and skipped counts and the first 10 skipped entry positions and reasons, correct them and import again, then review the file and readiness result. Format errors give correction guidance without showing translation values.
+- Before any save or import is written, non-empty translations must retain source placeholders such as `:name`, the plural forms of the source or of the target language, and any configured glossary term. A validation failure prevents that write.
 
 ## Translation suggestions
 
-**Translate selected** appears only when the host application has bound an available translation service. Installing the optional AI Orchestrator integration alone does not provide a translator. The action first reuses exact source-text matches from existing translations, then sends remaining selected source strings to the configured translator.
+**Translate selected** appears once AI Orchestrator is installed and has a working key, or when the application has its own translation service. The action first reuses exact source-text matches from existing translations, then sends remaining selected source strings to the configured translator.
 
 Suggestions are drafts. Accepting one only places it in the editor; press **Save** to write it. Translation Manager does not keep its own AI history, but the configured translator receives the selected source text, so check that service's privacy and retention terms before using it for sensitive copy.
 
@@ -61,3 +61,4 @@ Suggestions are drafts. Accepting one only places it in the editor; press **Save
 - **Scan missing keys** recognises literal keys in `__()`, `trans()`, `trans_choice()`, and `@lang()` calls in the configured scan paths. It deliberately cannot discover dynamically assembled translation keys.
 - A missing target can be covered by Laravel's fallback locale and is then reported as **Fallback**, which does not block readiness.
 - If a save or import fails, check the application log and the target directory's permissions. Restore the affected files from version control or your backup; the package does not retain a recovery copy.
+- Stored public pages are made again after a save or an import, so visitors read the new words. Queue workers keep words in memory: when a change also concerns mail or other background work, ask your developer to restart them.

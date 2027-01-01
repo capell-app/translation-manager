@@ -15,7 +15,7 @@
         ]
     },
     {
-        "claim": "Open Translations in the System menu and pick a language to see what is missing and what has gone out of date because the original wording was edited.",
+        "claim": "Open Translations in the Developer menu and pick a language to see what is missing and what has gone out of date because the original wording was edited.",
         "evidence": ["src/Support/FileTranslationFileStore.php"]
     },
     {

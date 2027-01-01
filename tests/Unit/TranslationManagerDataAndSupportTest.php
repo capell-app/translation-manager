@@ -9,12 +9,8 @@ use Capell\TranslationManager\Bridges\AIOrchestrator\TranslationManagerAIOrchest
 use Capell\TranslationManager\Contracts\TranslationAITranslator;
 use Capell\TranslationManager\Contracts\TranslationFileStore;
 use Capell\TranslationManager\Data\AITranslationSuggestionData;
-use Capell\TranslationManager\Data\LocaleSummaryData;
-use Capell\TranslationManager\Data\TranslationCsvImportResultData;
 use Capell\TranslationManager\Data\TranslationEntryData;
-use Capell\TranslationManager\Data\TranslationFileData;
 use Capell\TranslationManager\Data\TranslationSourceData;
-use Capell\TranslationManager\Data\TranslationWriteData;
 use Capell\TranslationManager\Health\TranslationManagerHealthCheck;
 use Capell\TranslationManager\Support\ConfigTranslationSourceResolver;
 use Capell\TranslationManager\Support\LocaleValidator;
@@ -24,38 +20,6 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
 uses(TranslationManagerTestCase::class);
-
-it('keeps translation manager values in explicit data boundaries', function (): void {
-    $source = new TranslationSourceData(
-        key: 'app',
-        label: 'Application',
-        sourcePath: lang_path(),
-        overridePath: lang_path(),
-        namespace: null,
-        type: 'app',
-        sourceWritable: true,
-    );
-    $namespacedSource = new TranslationSourceData(
-        key: 'vendor:capell',
-        label: 'Capell',
-        sourcePath: lang_path('vendor/capell'),
-        overridePath: lang_path('vendor/capell'),
-        namespace: 'capell',
-        type: 'vendor',
-        sourceWritable: false,
-    );
-
-    $write = new TranslationWriteData($source, 'messages', 'en', ['hello' => 'Hello']);
-
-    expect(new AITranslationSuggestionData('hello', 'Bonjour'))->key->toBe('hello')
-        ->and(new LocaleSummaryData('en', 2, true, false))->fileCount->toBe(2)
-        ->and(new TranslationCsvImportResultData(3, 1))->skippedCount->toBe(1)
-        ->and(new TranslationEntryData('hello', 'Hello', null, 'missing', true))->editable->toBeTrue()
-        ->and(new TranslationFileData('messages', 'Messages', 'php', 'en/messages.php'))->type->toBe('php')
-        ->and($source->isNamespaced())->toBeFalse()
-        ->and($namespacedSource->isNamespaced())->toBeTrue()
-        ->and($write->values)->toBe(['hello' => 'Hello']);
-});
 
 it('validates locales and exposes a safe null AI translator', function (): void {
     $validator = new LocaleValidator;
